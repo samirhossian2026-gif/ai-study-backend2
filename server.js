@@ -7,9 +7,9 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim();
 
-const MODEL = 'gemini-2.5-flash';
+const MODEL = 'gemini-3.8-flash';
 
 app.get('/', (req, res) => {
   res.json({
@@ -66,20 +66,24 @@ app.post('/api/ai-chat', async (req, res) => {
     const data = await apiResponse.json();
 
     if (!apiResponse.ok) {
-      console.error('Gemini API Error:', data);
+      console.error('Gemini API Error:', {
+        status: apiResponse.status,
+        error: data.error
+      });
 
       return res.status(apiResponse.status).json({
         error: data.error?.message || 'Gemini API request failed'
       });
     }
 
-    const reply =
-      data?.candidates?.[0]?.content?.parts
-        ?.map(part => part.text || '')
-        .join('')
-        .trim();
+    const reply = data?.candidates?.[0]?.content?.parts
+      ?.map(part => part.text || '')
+      .join('')
+      .trim();
 
     if (!reply) {
+      console.error('Empty AI response:', data);
+
       return res.status(502).json({
         error: 'AI did not return a text response'
       });
@@ -105,3 +109,4 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Backend server is running on port ${PORT}`);
 });
+
