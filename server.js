@@ -80,6 +80,12 @@ VISUAL LEARNING SYSTEM:
 8. বাস্তব ছবি না দেখেও ছবি দেখানো হয়েছে এমন দাবি করবে না।
 9. Marker-এর ভিতরের Search Query ব্যবহারকারীর উত্তরে প্রকাশ করবে না।
 
+বিশেষ নিয়ম:
+- ব্যবহারকারী স্পষ্টভাবে ছবি, চিত্র বা ডায়াগ্রাম চাইলে
+  অবশ্যই IMAGE_SEARCH Marker তৈরি করবে।
+- Marker ছাড়া ছবি প্রয়োজন এমন উত্তর শেষ করবে না।
+- Search Query ইংরেজিতে লিখবে।
+
 ছবি পাওয়ার পর:
 - ছবির বিষয়টি বাংলায় বুঝিয়ে দেবে।
 - ছবির গুরুত্বপূর্ণ অংশের নাম বলবে।
@@ -202,7 +208,7 @@ async function searchEducationalImages(searchQuery) {
 
     const pages = data?.query?.pages || [];
 
-    return pages
+    const images = pages
       .filter(page => {
         const info = page.imageinfo?.[0];
 
@@ -232,6 +238,10 @@ async function searchEducationalImages(searchQuery) {
           license
         };
       });
+
+    console.log(`Wikimedia Images Found: ${images.length}`);
+
+    return images;
 
   } catch (error) {
     console.error('Image Search Error:', error.message);
@@ -367,14 +377,34 @@ app.post('/api/ai-chat', async (req, res) => {
     let imageSearchQuery = null;
     let images = [];
 
+    // Read Gemini Marker
     if (imageMarker) {
       imageSearchQuery = imageMarker[1].trim();
 
       // Remove internal marker from user-visible answer
       reply = reply.replace(imageMarker[0], '').trim();
+    }
 
-      // Search real educational images
+    // Visual Request Fallback
+    // If Gemini forgets the marker, detect explicit visual requests.
+    // Do not search for another image when the user uploaded one.
+    const visualRequest =
+      !imageBase64 &&
+      /(ছবি|চিত্র|ডায়াগ্রাম|ডায়াগ্রাম|চিত্রসহ|ছবি দেখাও|ছবি দিয়ে|চিত্র দিয়ে|diagram|image|picture|visual)/i
+        .test(userMessage);
+
+    if (!imageSearchQuery && visualRequest) {
+      imageSearchQuery =
+        `${userMessage} educational labeled diagram`;
+    }
+
+    // Search Real Educational Images
+    if (imageSearchQuery) {
+      console.log('Image Search Query:', imageSearchQuery);
+
       images = await searchEducationalImages(imageSearchQuery);
+
+      console.log('Images Found:', images.length);
     }
 
     // Flutter Response
