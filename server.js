@@ -28,7 +28,7 @@ app.get('/health', (req, res) => {
 // AI Chat Route
 app.post('/api/ai-chat', async (req, res) => {
   try {
-    const { userMessage } = req.body || {};
+    const { userMessage, history } = req.body || {};
 
     // Validate user message
     if (
