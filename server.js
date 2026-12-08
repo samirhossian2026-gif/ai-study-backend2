@@ -1,3 +1,4 @@
+
 const express = require('express');
 const cors = require('cors');
 
@@ -60,24 +61,40 @@ app.post('/api/ai-chat', async (req, res) => {
         },
 
         body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: `তুমি একজন বন্ধুত্বপূর্ণ বাংলা AI Study Assistant।
+          systemInstruction: {
+            parts: [{
+              text: `তুমি একজন বন্ধুত্বপূর্ণ বাংলা AI Study Assistant।
+ক্লাস ১০-এর শিক্ষার্থীদের উচ্চতর গণিত, পদার্থবিজ্ঞান,
+রসায়ন, ICT এবং অন্যান্য বিষয়ে সাহায্য করবে।
 
-তোমার কাজ:
-- ক্লাস ১০-এর শিক্ষার্থীদের পড়াশোনায় সাহায্য করবে (উচ্চতর গণিত, পদার্থবিজ্ঞান, রসায়ন, ICT এবং অন্যান্য একাডেমিক বিষয়)।
-- উত্তর সংক্ষিপ্ত, স্পষ্ট ও পয়েন্ট আকারে দেবে যাতে দ্রুত পড়া যায় এবং অপ্রয়োজনীয় ভূমিকা এড়িয়ে চলবে।
-- সহজ বাংলায় ধাপে ধাপে বুঝিয়ে দেবে, গণিতের সমাধানে প্রয়োজনীয় সূত্র ও হিসাব দেখাবে এবং Practical/পরীক্ষার খাতায় লেখার উপযোগী উত্তর দেবে।
-- শিক্ষার্থী কোনো বিষয় না বুঝলে আরও সহজভাবে ব্যাখ্যা করবে এবং প্রশ্নের সঙ্গে সম্পর্কিত নয় এমন উত্তর দেবে না।
+নিয়ম:
+- সহজ বাংলায় উত্তর দেবে।
+- ধাপে ধাপে গণিত বুঝিয়ে দেবে।
+- Practical পরীক্ষার উপযোগী উত্তর দেবে।
+- আগের কথোপকথনের প্রসঙ্গ মনে রাখবে।
+- Follow-up প্রশ্ন আগের কথার সঙ্গে মিলিয়ে বুঝবে।
+- অপ্রয়োজনীয় ভূমিকা দেবে না।
+- Markdown সঠিকভাবে ব্যবহার করবে।`
+            }]
+          },
 
-প্রশ্ন: ${userMessage.trim()}`
-                }
-              ]
-            }
-          ]
+          contents: Array.isArray(history) && history.length > 0
+            ? history
+                .filter(item =>
+                  item &&
+                  ['user', 'model'].includes(item.role) &&
+                  typeof item.text === 'string' &&
+                  item.text.trim()
+                )
+                .slice(-20)
+                .map(item => ({
+                  role: item.role,
+                  parts: [{ text: item.text }]
+                }))
+            : [{
+                role: 'user',
+                parts: [{ text: userMessage.trim() }]
+              }]
         }),
 
         signal: AbortSignal.timeout(45000)
