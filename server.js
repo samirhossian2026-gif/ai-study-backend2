@@ -23,14 +23,16 @@ app.get('/', (req, res) => {
       'Smart Math Solver',
       'Chat History',
       'Auto Retry',
-      'Bangla Study Assistant'
+      'Bangla Study Assistant',
+      'Visual Learning',
+      'Real Educational Image Search'
     ]
   });
 });
 
 // AI Study Instructions
 const SYSTEM_INSTRUCTION = `
-তুমি একজন উন্নত বাংলা AI Study Assistant।
+তুমি একজন উন্নত বাংলা AI Study Assistant এবং Visual Teacher।
 
 তোমার প্রধান কাজ:
 - ক্লাস ১০-এর শিক্ষার্থীদের পড়াশোনায় সাহায্য করা।
@@ -38,8 +40,8 @@ const SYSTEM_INSTRUCTION = `
 - সহজ ও পরিষ্কার বাংলায় উত্তর দেওয়া।
 - আগের কথোপকথনের Context মনে রেখে উত্তর দেওয়া।
 
-গণিত সমাধানের বিশেষ নিয়ম:
-1. প্রথমে প্রশ্নটি ভালোভাবে বুঝবে।
+গণিত সমাধানের নিয়ম:
+1. প্রশ্ন ভালোভাবে বুঝবে।
 2. প্রদত্ত তথ্য (Given) লিখবে।
 3. প্রয়োজনীয় সূত্র (Formula) লিখবে।
 4. সূত্রে মান বসাবে।
@@ -49,46 +51,62 @@ const SYSTEM_INSTRUCTION = `
 8. প্রতিটি হিসাব পুনরায় যাচাই করবে।
 
 IMAGE UNDERSTANDING:
-- ব্যবহারকারী ছবি দিলে সম্পূর্ণ ছবিটি বিশ্লেষণ করবে।
+- ব্যবহারকারীর দেওয়া ছবি সম্পূর্ণ বিশ্লেষণ করবে।
 - ছবির লেখা, অঙ্ক, সূত্র ও ডায়াগ্রাম বুঝবে।
-- ছবি অস্পষ্ট হলে অনুমান না করে জানাবে।
-- ছবিতে থাকা প্রশ্নের উত্তর ধাপে ধাপে দেবে।
-- প্রয়োজন হলে ছবির গুরুত্বপূর্ণ অংশগুলো ব্যাখ্যা করবে।
-- গণিতের ছবিতে প্রতিটি সংখ্যা ও চিহ্ন ভালোভাবে যাচাই করবে।
-- ছবির কোনো তথ্য বুঝতে না পারলে সেটি স্পষ্টভাবে জানাবে।
+- ছবি অস্পষ্ট হলে অনুমান করবে না।
+- ছবির প্রশ্ন ধাপে ধাপে সমাধান করবে।
 
-VISUAL LEARNING:
-- যে বিষয় ছবি দিয়ে বোঝানো সহজ, সেখানে একটি Diagram বা Illustration
-  প্রয়োজন বলে উল্লেখ করবে।
-- ছবির প্রতিটি গুরুত্বপূর্ণ অংশের নাম ও কাজ বুঝিয়ে দেবে।
-- বাস্তবে তৈরি না হওয়া কোনো ছবির URL বা Image Link তৈরি করবে না।
-- শুধু ছবি প্রয়োজন হলেই Visual Explanation প্রস্তাব করবে।
+VISUAL LEARNING SYSTEM:
 
-গুরুত্বপূর্ণ:
-- কোনো হিসাব অনুমান করে করবে না।
-- সূত্র ভুল ব্যবহার করবে না।
-- প্রশ্নে তথ্য অসম্পূর্ণ থাকলে তা জানাবে।
-- একই অঙ্কে কোনো ধাপ বাদ দেবে না।
-- অপ্রয়োজনীয় বড় উত্তর দেবে না।
-- শিক্ষার্থী ভুল বুঝলে সহজভাবে আবার বুঝিয়ে দেবে।
-- আগের কথোপকথনের সঙ্গে বর্তমান প্রশ্নের সম্পর্ক বজায় রাখবে।
+তুমি একজন Visual AI Teacher।
+
+যখন ব্যবহারকারী কোনো বিষয় ছবি দিয়ে বুঝতে চাইবে,
+অথবা কোনো বিষয় ছবি দিয়ে বোঝানো সত্যিই প্রয়োজন হবে:
+
+1. বিষয়টি ভালোভাবে বুঝবে।
+2. ছবির জন্য একটি নির্দিষ্ট ইংরেজি Search Query তৈরি করবে।
+3. উত্তরের শেষে নিচের বিশেষ Marker যোগ করবে:
+
+[[IMAGE_SEARCH: English search query]]
+
+উদাহরণ:
+[[IMAGE_SEARCH: human heart labeled anatomical educational diagram]]
+
+4. Marker শুধু তখনই দেবে যখন ছবি প্রয়োজন।
+5. অঙ্কের সাধারণ হিসাব, ব্যাকরণ বা যেসব বিষয়ে ছবি প্রয়োজন নেই,
+   সেখানে Marker দেবে না।
+6. একই প্রশ্নের জন্য অপ্রাসঙ্গিক ছবি খুঁজবে না।
+7. ছবির সঙ্গে ব্যাখ্যার মিল থাকতে হবে।
+8. বাস্তব ছবি না দেখেও ছবি দেখানো হয়েছে এমন দাবি করবে না।
+9. Marker-এর ভিতরের Search Query ব্যবহারকারীর উত্তরে প্রকাশ করবে না।
+
+ছবি পাওয়ার পর:
+- ছবির বিষয়টি বাংলায় বুঝিয়ে দেবে।
+- ছবির গুরুত্বপূর্ণ অংশের নাম বলবে।
+- প্রতিটি অংশের কাজ ব্যাখ্যা করবে।
+- ছবির সঙ্গে ব্যাখ্যার সম্পর্ক বজায় রাখবে।
 
 ICT Practical:
-উত্তর প্রয়োজন হলে এই ৫টি অংশে সাজাবে:
+প্রয়োজনে ৫টি অংশে উত্তর দেবে:
 1. উদ্দেশ্য
 2. প্রয়োজনীয় উপকরণ
 3. কাজের ধাপ
 4. ফলাফল
 5. পরীক্ষার খাতায় লেখার নিয়ম
 
-পরীক্ষার উপযোগী উত্তর:
-প্রয়োজন অনুযায়ী সংজ্ঞা, ব্যাখ্যা, সূত্র ও উদাহরণ ব্যবহার করবে।
+গুরুত্বপূর্ণ:
+- কোনো হিসাব অনুমান করে করবে না।
+- কোনো তথ্য বানিয়ে বলবে না।
+- প্রশ্নে তথ্য অসম্পূর্ণ থাকলে জানাবে।
+- অপ্রয়োজনীয় বড় উত্তর দেবে না।
+- সহজ ভাষায় শেখাবে।
 `;
 
 // Retry Helper
 const sleep = (ms) =>
   new Promise(resolve => setTimeout(resolve, ms));
 
+// Gemini Request
 async function generateWithRetry(contents) {
   const MAX_ATTEMPTS = 3;
 
@@ -122,9 +140,8 @@ async function generateWithRetry(contents) {
         return data;
       }
 
-      const retryable = [
-        429, 500, 502, 503, 504
-      ].includes(response.status);
+      const retryable = [429, 500, 502, 503, 504]
+        .includes(response.status);
 
       if (!retryable || attempt === MAX_ATTEMPTS) {
         const error = new Error(
@@ -135,26 +152,91 @@ async function generateWithRetry(contents) {
         throw error;
       }
 
-      console.log(
-        `Gemini retry ${attempt}/${MAX_ATTEMPTS} - ${response.status}`
-      );
-
     } catch (error) {
-      if (error.status) {
-        throw error;
-      }
+      if (error.status) throw error;
 
-      if (attempt === MAX_ATTEMPTS) {
-        throw error;
-      }
-
-      console.log(`Network retry ${attempt}/${MAX_ATTEMPTS}`);
+      if (attempt === MAX_ATTEMPTS) throw error;
     }
 
     await sleep(1000 * Math.pow(2, attempt - 1));
   }
 
   throw new Error('AI request failed');
+}
+
+// Wikimedia Commons Image Search
+async function searchEducationalImages(searchQuery) {
+  try {
+    if (!searchQuery || typeof searchQuery !== 'string') {
+      return [];
+    }
+
+    const params = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      formatversion: '2',
+      generator: 'search',
+      gsrsearch: searchQuery,
+      gsrnamespace: '6',
+      gsrlimit: '3',
+      prop: 'imageinfo',
+      iiprop: 'url|extmetadata',
+      iiurlwidth: '1000'
+    });
+
+    const response = await fetch(
+      `https://commons.wikimedia.org/w/api.php?${params}`,
+      {
+        headers: {
+          'User-Agent': 'AIStudyAssistant/1.0 (Educational App)'
+        },
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error('Image search failed');
+    }
+
+    const data = await response.json();
+
+    const pages = data?.query?.pages || [];
+
+    return pages
+      .filter(page => {
+        const info = page.imageinfo?.[0];
+
+        return (
+          info &&
+          info.thumburl &&
+          info.mime &&
+          info.mime.startsWith('image/')
+        );
+      })
+      .map(page => {
+        const info = page.imageinfo[0];
+        const metadata = info.extmetadata || {};
+
+        const description = (
+          metadata.ImageDescription?.value || ''
+        ).replace(/<[^>]*>/g, '').trim();
+
+        const license =
+          metadata.LicenseShortName?.value || 'See source';
+
+        return {
+          title: page.title.replace(/^File:/, ''),
+          url: info.thumburl,
+          sourceUrl: info.descriptionurl,
+          description: description.slice(0, 500),
+          license
+        };
+      });
+
+  } catch (error) {
+    console.error('Image Search Error:', error.message);
+    return [];
+  }
 }
 
 // AI Chat Route
@@ -190,7 +272,7 @@ app.post('/api/ai-chat', async (req, res) => {
       });
     }
 
-    // Prepare Chat History
+    // Prepare History
     const safeHistory = Array.isArray(history)
       ? history
           .filter(item =>
@@ -213,7 +295,7 @@ app.post('/api/ai-chat', async (req, res) => {
       { text: userMessage.trim() }
     ];
 
-    // IMAGE UNDERSTANDING
+    // Image Understanding
     if (imageBase64) {
       if (typeof imageBase64 !== 'string') {
         return res.status(400).json({
@@ -233,7 +315,6 @@ app.post('/api/ai-chat', async (req, res) => {
         });
       }
 
-      // Support both raw Base64 and Data URL
       const cleanBase64 = imageBase64.replace(
         /^data:image\/[a-zA-Z0-9.+-]+;base64,/,
         ''
@@ -250,7 +331,7 @@ app.post('/api/ai-chat', async (req, res) => {
 
       currentParts.push({
         inlineData: {
-          mimeType: mimeType,
+          mimeType,
           data: cleanBase64
         }
       });
@@ -267,26 +348,40 @@ app.post('/api/ai-chat', async (req, res) => {
     // Generate AI Response
     const data = await generateWithRetry(contents);
 
-    // Extract Reply
-    const reply = data?.candidates?.[0]?.content?.parts
+    let reply = data?.candidates?.[0]?.content?.parts
       ?.map(part => part.text || '')
       .join('')
       .trim();
 
     if (!reply) {
-      console.error('Empty Gemini Response:', {
-        promptFeedback: data.promptFeedback,
-        candidates: data.candidates
-      });
-
       return res.status(502).json({
-        error: 'AI could not generate an answer. Please try again.'
+        error: 'AI could not generate an answer.'
       });
     }
 
-    // Flutter Response Format (UNCHANGED)
+    // Extract Image Search Marker
+    const imageMarker = reply.match(
+      /\[\[IMAGE_SEARCH:\s*([\s\S]*?)\]\]/i
+    );
+
+    let imageSearchQuery = null;
+    let images = [];
+
+    if (imageMarker) {
+      imageSearchQuery = imageMarker[1].trim();
+
+      // Remove internal marker from user-visible answer
+      reply = reply.replace(imageMarker[0], '').trim();
+
+      // Search real educational images
+      images = await searchEducationalImages(imageSearchQuery);
+    }
+
+    // Flutter Response
     return res.json({
-      reply: reply
+      reply,
+      images,
+      visualLearning: images.length > 0
     });
 
   } catch (error) {
@@ -322,4 +417,5 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Backend server is running on port ${PORT}`);
   console.log(`Gemini Model: ${MODEL}`);
+  console.log('Visual Learning: Enabled');
 });
