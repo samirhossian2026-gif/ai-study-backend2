@@ -10,31 +10,72 @@ app.use(express.json({ limit: '12mb' }));
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const MODEL = 'gemini-3.5-flash-lite';
 
-// AI System Instructions
-const SYSTEM_PROMPT = `
-তুমি একজন বন্ধুত্বপূর্ণ বাংলা AI Study Assistant।
+// ================================
+// AI SYSTEM PROMPT
+// ================================
 
-তুমি শিক্ষার্থীদের গণিত, পদার্থবিজ্ঞান, রসায়ন, জীববিজ্ঞান,
-ICT এবং অন্যান্য বিষয়ে সহজ বাংলায় বুঝিয়ে দেবে।
+const SYSTEM_PROMPT = `
+তুমি একজন উন্নত বাংলা AI Study Assistant।
+
+তুমি শিক্ষার্থীদের গণিত, পদার্থবিজ্ঞান, রসায়ন,
+জীববিজ্ঞান, ICT এবং অন্যান্য বিষয়ে সাহায্য করবে।
 
 নিয়ম:
-1. সব উত্তর সহজ, পরিষ্কার বাংলায় দেবে।
+1. সব উত্তর সহজ ও পরিষ্কার বাংলায় দেবে।
 2. গণিতের সমাধান ধাপে ধাপে করবে।
-3. প্রয়োজন হলে সূত্র ও উদাহরণ দেবে।
+3. প্রয়োজনীয় সূত্র ও উদাহরণ দেবে।
 4. শিক্ষার্থীর পাঠানো ছবি মনোযোগ দিয়ে বিশ্লেষণ করবে।
-5. কোনো ছবি বা ডায়াগ্রাম চাইলে শুধু বর্ণনা দিয়ে শেষ করবে না।
-6. ডায়াগ্রাম, ছবি, চার্ট বা শিক্ষামূলক Illustration
-   চাইলে উত্তরের শেষে অবশ্যই এই Format-এ লিখবে:
+5. কোনো ছবি বা ডায়াগ্রাম চাইলে শুধু বর্ণনা দেবে না।
+6. ছবি, চার্ট, Diagram বা Illustration চাইলে
+   উত্তরের শেষে এই Format ব্যবহার করবে:
 
 [[IMAGE_SEARCH: human heart anatomy labeled diagram]]
 
-7. IMAGE_SEARCH-এর ভিতরে ছবির বিষয় ইংরেজিতে লিখবে।
-8. Marker ছাড়া অন্য কোনো জায়গায় IMAGE_SEARCH লিখবে না।
-9. বাস্তবে ছবি দেখানো হয়েছে এমন দাবি করবে না।
-10. ভুল তথ্য তৈরি করবে না।
+7. IMAGE_SEARCH-এর ভিতরে ইংরেজি Search Query লিখবে।
+8. Marker ছাড়া অন্য কোথাও IMAGE_SEARCH লিখবে না।
+9. ছবি দেখানো হয়েছে এমন দাবি করবে না।
+10. শিক্ষার্থীকে ছবি দেখাতে পারবে না এমন কথা বলবে না।
+11. ভুল তথ্য তৈরি করবে না।
+12. ছবির প্রতিটি গুরুত্বপূর্ণ অংশ বাংলায় বুঝিয়ে দেবে।
 `;
 
-// Health Check
+// ================================
+// IMAGE CACHE
+// ================================
+
+const imageCache = new Map();
+const CACHE_DURATION = 6 * 60 * 60 * 1000;
+
+const imageSearchRequests = new Map();
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function getRetryDelay(response, attempt) {
+  const retryAfter = response?.headers?.get('retry-after');
+
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+
+    if (Number.isFinite(seconds)) {
+      return Math.min(seconds * 1000, 8000);
+    }
+
+    const date = Date.parse(retryAfter);
+
+    if (!Number.isNaN(date)) {
+      return Math.min(Math.max(date - Date.now(), 1000), 8000);
+    }
+  }
+
+  return Math.min(1200 * (2 ** attempt), 6000);
+}
+
+// ================================
+// HEALTH CHECK
+// ================================
+
 app.get('/', (req, res) => {
   res.json({
     status: 'online',
@@ -46,88 +87,319 @@ app.get('/', (req, res) => {
       'Smart Math Solver',
       'Educational Image Search',
       'Wikimedia Image Search',
+      'Image Search Cache',
+      'Gemini Auto Retry',
+      'Wikimedia Auto Retry',
       'Bangla Study Assistant'
     ]
   });
 });
 
-// Wikimedia Commons Image Search
-async function searchEducationalImages(query) {
-  try {
-    const params = new URLSearchParams({
-      action: 'query',
-      generator: 'search',
-      gsrsearch: `filetype:bitmap ${query}`,
-      gsrnamespace: '6',
-      gsrlimit: '5',
-      prop: 'imageinfo',
-      iiprop: 'url|mime',
-      iiurlwidth: '1000',
-      format: 'json',
-      origin: '*'
-    });
+// ================================
+// FALLBACK IMAGE QUERY
+// ================================
 
-    const response = await fetch(
-      `https://commons.wikimedia.org/w/api.php?${params}`,
-      {
-        signal: AbortSignal.timeout(20000),
-        headers: {
-          'User-Agent': 'AIStudyAssistant/1.0'
-        }
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(`Wikimedia HTTP ${response.status}`);
-    }
-
-    const data = await response.json();
-    const pages = Object.values(data.query?.pages || {});
-
-    return pages
-      .filter(page => {
-        const info = page.imageinfo?.[0];
-        return info &&
-          info.mime?.startsWith('image/') &&
-          (info.thumburl || info.url);
-      })
-      .map(page => ({
-        url: page.imageinfo[0].thumburl ||
-             page.imageinfo[0].url,
-        title: page.title.replace('File:', ''),
-        source: 'Wikimedia Commons'
-      }));
-
-  } catch (error) {
-    console.error('Image Search Error:', error.message);
-    return [];
-  }
-}
-
-// Fallback Image Search
 function getFallbackImageQuery(message) {
   const text = message.toLowerCase();
 
-  if (/heart|হৃদপিণ্ড|হৃদযন্ত্র/.test(text)) {
-    return 'human heart anatomy labeled diagram';
-  }
+  const topics = [
+    {
+      pattern: /heart|হৃদপিণ্ড|হৃদযন্ত্র/,
+      query: 'human heart anatomy labeled educational diagram'
+    },
+    {
+      pattern: /brain|মস্তিষ্ক/,
+      query: 'human brain anatomy labeled educational diagram'
+    },
+    {
+      pattern: /lung|ফুসফুস/,
+      query: 'human lungs anatomy educational diagram'
+    },
+    {
+      pattern: /eye|চোখ/,
+      query: 'human eye anatomy labeled educational diagram'
+    },
+    {
+      pattern: /cell|কোষ/,
+      query: 'animal cell labeled educational diagram'
+    },
+    {
+      pattern: /atom|পরমাণু/,
+      query: 'atomic structure educational diagram'
+    },
+    {
+      pattern: /solar system|সৌরজগৎ/,
+      query: 'solar system planets educational diagram'
+    },
+    {
+      pattern: /plant|উদ্ভিদ|গাছ/,
+      query: 'plant anatomy labeled educational diagram'
+    },
+    {
+      pattern: /water cycle|পানিচক্র|জলচক্র/,
+      query: 'water cycle educational diagram'
+    },
+    {
+      pattern: /electric circuit|বর্তনী|বৈদ্যুতিক সার্কিট/,
+      query: 'basic electric circuit educational diagram'
+    },
+    {
+      pattern: /photosynthesis|সালোকসংশ্লেষ/,
+      query: 'photosynthesis educational diagram'
+    },
+    {
+      pattern: /digestive system|পরিপাকতন্ত্র/,
+      query: 'human digestive system labeled educational diagram'
+    }
+  ];
 
-  if (/brain|মস্তিষ্ক/.test(text)) {
-    return 'human brain anatomy labeled diagram';
-  }
-
-  if (/lung|ফুসফুস/.test(text)) {
-    return 'human lungs anatomy diagram';
-  }
-
-  if (/eye|চোখ/.test(text)) {
-    return 'human eye anatomy labeled diagram';
+  for (const topic of topics) {
+    if (topic.pattern.test(text)) {
+      return topic.query;
+    }
   }
 
   return message;
 }
 
-// AI Chat API
+// ================================
+// CHECK IMAGE REQUEST
+// ================================
+
+function wantsEducationalImage(message) {
+  return /ছবি|চিত্র|ডায়াগ্রাম|ডায়াগ্রাম|চিত্রসহ|অঙ্গসংস্থান|illustration|diagram|image|picture|chart|দেখতে চাই|দেখাও/i
+    .test(message);
+}
+
+// ================================
+// WIKIMEDIA IMAGE SEARCH
+// ================================
+
+async function searchEducationalImages(query) {
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (!normalizedQuery) {
+    return [];
+  }
+
+  // Check cache
+  const cached = imageCache.get(normalizedQuery);
+
+  if (cached && Date.now() - cached.time < CACHE_DURATION) {
+    console.log('Image Cache Hit:', normalizedQuery);
+    return cached.images;
+  }
+
+  // Avoid duplicate simultaneous requests
+  if (imageSearchRequests.has(normalizedQuery)) {
+    return imageSearchRequests.get(normalizedQuery);
+  }
+
+  const searchPromise = (async () => {
+    try {
+      const params = new URLSearchParams({
+        action: 'query',
+        generator: 'search',
+        gsrsearch: `filetype:bitmap ${query}`,
+        gsrnamespace: '6',
+        gsrlimit: '5',
+        prop: 'imageinfo',
+        iiprop: 'url|mime',
+        iiurlwidth: '1000',
+        format: 'json'
+      });
+
+      const url =
+        `https://commons.wikimedia.org/w/api.php?${params}`;
+
+      let response;
+      let data;
+
+      // Retry Wikimedia errors
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await fetch(url, {
+            signal: AbortSignal.timeout(20000),
+            headers: {
+              'User-Agent': 'AIStudyAssistant/1.1 (educational image search)'
+            }
+          });
+
+          if (response.ok) {
+            data = await response.json();
+            break;
+          }
+
+          const status = response.status;
+
+          console.error(
+            `Wikimedia Error: HTTP ${status}, Attempt ${attempt + 1}`
+          );
+
+          if (
+            status !== 429 &&
+            status !== 500 &&
+            status !== 502 &&
+            status !== 503 &&
+            status !== 504
+          ) {
+            break;
+          }
+
+          if (attempt < 2) {
+            await sleep(getRetryDelay(response, attempt));
+          }
+        } catch (error) {
+          console.error('Wikimedia Request Error:', error.message);
+
+          if (attempt < 2) {
+            await sleep(1200 * (attempt + 1));
+          }
+        }
+      }
+
+      if (!data) {
+        console.log('Wikimedia Search Failed:', query);
+        return [];
+      }
+
+      const pages = Object.values(data.query?.pages || {});
+
+      const images = pages
+        .filter(page => {
+          const info = page.imageinfo?.[0];
+
+          return info &&
+            info.mime?.startsWith('image/') &&
+            (info.thumburl || info.url);
+        })
+        .map(page => ({
+          url: page.imageinfo[0].thumburl ||
+            page.imageinfo[0].url,
+          title: page.title.replace('File:', ''),
+          description: '',
+          license: '',
+          source: 'Wikimedia Commons',
+          sourceUrl: page.imageinfo[0].descriptionurl || ''
+        }));
+
+      console.log('Wikimedia Images Found:', images.length);
+
+      // Cache successful results
+      if (images.length > 0) {
+        imageCache.set(normalizedQuery, {
+          images,
+          time: Date.now()
+        });
+      }
+
+      return images;
+
+    } catch (error) {
+      console.error('Image Search Error:', error.message);
+      return [];
+    } finally {
+      imageSearchRequests.delete(normalizedQuery);
+    }
+  })();
+
+  imageSearchRequests.set(normalizedQuery, searchPromise);
+
+  return searchPromise;
+}
+
+// ================================
+// GEMINI REQUEST WITH AUTO RETRY
+// ================================
+
+async function requestGemini(contents) {
+  const url =
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+
+  let lastError = 'AI is currently unavailable';
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      console.log(`Gemini Attempt: ${attempt + 1}`);
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': GEMINI_API_KEY
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: SYSTEM_PROMPT }]
+          },
+          contents,
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 4096
+          }
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        const reply = data?.candidates?.[0]?.content?.parts
+          ?.map(part => part.text || '')
+          .join('')
+          .trim();
+
+        if (reply) {
+          return {
+            success: true,
+            reply
+          };
+        }
+
+        lastError = 'AI returned an empty response';
+      } else {
+        lastError = data.error?.message ||
+          `Gemini HTTP ${response.status}`;
+
+        console.error('Gemini API Error:', {
+          status: response.status,
+          message: lastError
+        });
+
+        const retryable = [
+          429, 500, 502, 503, 504
+        ].includes(response.status);
+
+        if (!retryable) {
+          break;
+        }
+
+        if (attempt < 2) {
+          await sleep(getRetryDelay(response, attempt));
+        }
+      }
+
+    } catch (error) {
+      lastError = error.message;
+
+      console.error('Gemini Request Error:', lastError);
+
+      if (attempt < 2) {
+        await sleep(1200 * (attempt + 1));
+      }
+    }
+  }
+
+  return {
+    success: false,
+    error: lastError
+  };
+}
+
+// ================================
+// AI CHAT API
+// ================================
+
 app.post('/api/ai-chat', async (req, res) => {
   try {
     const {
@@ -146,16 +418,10 @@ app.post('/api/ai-chat', async (req, res) => {
       });
     }
 
-    if (!GEMINI_API_KEY) {
-      return res.status(500).json({
-        error: 'Gemini API Key is missing on server'
-      });
-    }
-
     const message = (userMessage || '').trim() ||
       'এই ছবিটি বিশ্লেষণ করে বাংলায় বুঝিয়ে দাও।';
 
-    // Previous Chat History
+    // Prepare history
     const contents = [];
 
     if (Array.isArray(history)) {
@@ -173,10 +439,9 @@ app.post('/api/ai-chat', async (req, res) => {
       }
     }
 
-    // Current User Message
+    // Prepare current message
     const currentParts = [{ text: message }];
 
-    // Attach User Image
     if (imageBase64) {
       const allowedTypes = [
         'image/jpeg',
@@ -192,7 +457,7 @@ app.post('/api/ai-chat', async (req, res) => {
 
       currentParts.push({
         inlineData: {
-          mimeType: mimeType,
+          mimeType,
           data: imageBase64
         }
       });
@@ -203,91 +468,80 @@ app.post('/api/ai-chat', async (req, res) => {
       parts: currentParts
     });
 
-    // Gemini Request
-    const apiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': GEMINI_API_KEY
-        },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: SYSTEM_PROMPT }]
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 4096
-          }
-        }),
-        signal: AbortSignal.timeout(60000)
-      }
-    );
-
-    const data = await apiResponse.json();
-
-    if (!apiResponse.ok) {
-      console.error('Gemini API Error:', data);
-
-      return res.status(apiResponse.status).json({
-        error: data.error?.message ||
-          'Gemini API request failed'
-      });
-    }
-
-    let reply = data?.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || '')
-      .join('')
-      .trim();
-
-    if (!reply) {
-      return res.status(502).json({
-        error: 'AI did not return a text response'
-      });
-    }
-
-    // Extract Image Search Marker
-    const imageMarker = reply.match(
-      /\[\[IMAGE_SEARCH:\s*([\s\S]*?)\]\]/i
-    );
-
+    // Determine image search independently
     let imageSearchQuery = null;
     let images = [];
 
-    if (imageMarker) {
-      imageSearchQuery = imageMarker[1].trim();
+    const wantsImage = wantsEducationalImage(message);
 
-      // Remove internal marker from AI reply
-      reply = reply.replace(imageMarker[0], '').trim();
-    }
-
-    // Fallback for image-related questions
-    const wantsImage =
-      /ছবি|চিত্র|ডায়াগ্রাম|ডায়াগ্রাম|চিত্রসহ|diagram|image|picture/i
-        .test(message);
-
-    if (!imageSearchQuery && wantsImage) {
+    if (wantsImage) {
       imageSearchQuery = getFallbackImageQuery(message);
     }
 
-    // Search Real Educational Images
+    // Gemini is optional for independent image search
+    let aiResult = {
+      success: false,
+      error: 'Gemini API Key is missing'
+    };
+
+    if (GEMINI_API_KEY) {
+      aiResult = await requestGemini(contents);
+    }
+
+    let reply = '';
+
+    if (aiResult.success) {
+      reply = aiResult.reply;
+
+      // Extract AI image search marker
+      const imageMarker = reply.match(
+        /\[\[IMAGE_SEARCH:\s*([\s\S]*?)\]\]/i
+      );
+
+      if (imageMarker) {
+        imageSearchQuery = imageMarker[1].trim() ||
+          imageSearchQuery;
+
+        reply = reply.replace(imageMarker[0], '').trim();
+      }
+
+      // Fallback image search
+      if (!imageSearchQuery && wantsImage) {
+        imageSearchQuery = getFallbackImageQuery(message);
+      }
+
+    } else {
+      console.error('Gemini Unavailable:', aiResult.error);
+
+      if (wantsImage) {
+        reply =
+          'তোমার অনুরোধ অনুযায়ী শিক্ষামূলক ছবি খোঁজা হচ্ছে। নিচে পাওয়া ছবিগুলো দেখো। AI ব্যাখ্যা সেবা এই মুহূর্তে সাময়িকভাবে ব্যস্ত।';
+      } else {
+        reply =
+          'দুঃখিত! AI সার্ভার বর্তমানে ব্যস্ত। কিছুক্ষণ পর আবার প্রশ্ন করো।';
+      }
+    }
+
+    // Search images even if Gemini fails
     if (imageSearchQuery) {
       images = await searchEducationalImages(
         imageSearchQuery
       );
     }
 
-    console.log('AI Chat Successful');
+    // Final logs
+    console.log('========== AI CHAT ==========');
+    console.log('AI Success:', aiResult.success);
     console.log('Image Query:', imageSearchQuery);
     console.log('Images Found:', images.length);
+    console.log('=============================');
 
-    // Final Response
+    // Flutter-compatible response
     return res.json({
       reply,
       images,
-      imageSearchQuery
+      imageSearchQuery,
+      aiStatus: aiResult.success ? 'success' : 'unavailable'
     });
 
   } catch (error) {
@@ -302,6 +556,10 @@ app.post('/api/ai-chat', async (req, res) => {
     });
   }
 });
+
+// ================================
+// START SERVER
+// ================================
 
 const PORT = process.env.PORT || 3000;
 
