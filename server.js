@@ -9,7 +9,7 @@ app.use(express.json({ limit: '1mb' }));
 
 // Environment Variables
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim();
-const MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+const MODEL = 'gemini-3.5-flash-lite';
 
 // Home Route
 app.get('/', (req, res) => {
